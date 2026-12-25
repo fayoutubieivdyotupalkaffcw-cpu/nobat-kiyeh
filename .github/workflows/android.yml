@@ -35,6 +35,27 @@ jobs:
           packages: platform-tools
       - name: Install Android platform
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Configure release signing when credentials are available
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" || -z "${ANDROID_KEY_ALIAS:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_PASSWORD:-}" ]]; then
+            echo "Release signing credentials are not configured; the release APK will be unsigned."
+            exit 0
+          fi
+          keystore_path="$RUNNER_TEMP/nobat-kiyeh-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+          {
+            echo "NOBAT_RELEASE_KEYSTORE_PATH=$keystore_path"
+            echo "NOBAT_RELEASE_STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+            echo "NOBAT_RELEASE_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+            echo "NOBAT_RELEASE_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "Release signing is configured."
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon
       - name: Build debug and release APKs
@@ -42,13 +63,36 @@ jobs:
       - name: Verify APK outputs
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
-          test -s app/build/outputs/apk/release/app-release.apk
-      - name: Upload installable APKs
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+          if test -s app/build/outputs/apk/release/app-release.apk; then
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
+          elif test -s app/build/outputs/apk/release/app-release-unsigned.apk; then
+            echo "Release APK exists but is unsigned; add the documented GitHub Actions secrets to produce an installable release."
+          else
+            echo "No release APK was generated."
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 1
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: nobat-kiyeh-apks
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release.apk
+          name: nobat-kiyeh-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload signed release APK
+        if: ${{ hashFiles('app/build/outputs/apk/release/app-release.apk') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nobat-kiyeh-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload unsigned release APK for signing setup
+        if: ${{ hashFiles('app/build/outputs/apk/release/app-release-unsigned.apk') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nobat-kiyeh-release-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 30

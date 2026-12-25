@@ -18,14 +18,32 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val releaseStoreFile = providers.environmentVariable("NOBAT_RELEASE_KEYSTORE_PATH").orNull
+    val releaseStorePassword = providers.environmentVariable("NOBAT_RELEASE_STORE_PASSWORD").orNull
+    val releaseKeyAlias = providers.environmentVariable("NOBAT_RELEASE_KEY_ALIAS").orNull
+    val releaseKeyPassword = providers.environmentVariable("NOBAT_RELEASE_KEY_PASSWORD").orNull
+    val hasReleaseCredentials = listOf(
+        releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+    ).all { !it.isNullOrBlank() }
+
+    signingConfigs {
+        if (hasReleaseCredentials) {
+            create("release") {
+                storeFile = file(requireNotNull(releaseStoreFile))
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
         }
         release {
             isMinifyEnabled = false
-            // A debug signing key keeps CI artifacts directly installable.
-            signingConfig = signingConfigs.getByName("debug")
+            if (hasReleaseCredentials) signingConfig = signingConfigs.getByName("release")
         }
     }
 
