@@ -233,6 +233,7 @@ private fun NobatApp(repository: NobatRepository) {
         }
     }
 }
+}
 
 private fun launchAction(
     scope: kotlinx.coroutines.CoroutineScope,
