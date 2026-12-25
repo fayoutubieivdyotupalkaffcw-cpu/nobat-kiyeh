@@ -447,10 +447,10 @@ class NobatRepository(private val db: NobatDatabase) {
 
     suspend fun saveBusiness(
         name: String, category: String, language: String, theme: String, animations: Boolean,
-        currency: String = dao.getBusiness()?.currency ?: "تومان"
+        currency: String? = null
     ) {
         val old = dao.getBusiness() ?: BusinessEntity()
-        dao.saveBusiness(old.copy(name = name.trim(), category = category.trim(), language = language, characterTheme = theme, animationsEnabled = animations, currency = currency))
+        dao.saveBusiness(old.copy(name = name.trim(), category = category.trim(), language = language, characterTheme = theme, animationsEnabled = animations, currency = currency ?: old.currency))
     }
 
     suspend fun saveBusinessSettings(business: BusinessEntity) {
@@ -518,7 +518,7 @@ class NobatRepository(private val db: NobatDatabase) {
                 ) { "این فایل نسخهٔ پشتیبان نوبت کیه؟ نیست" }
             }
             db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { }
-            closeInstance()
+            NobatDatabase.closeInstance()
             val rollback = File(context.cacheDir, "nobat-before-restore-${System.currentTimeMillis()}.db")
             try {
                 if (destination.exists()) destination.copyTo(rollback, overwrite = true)
