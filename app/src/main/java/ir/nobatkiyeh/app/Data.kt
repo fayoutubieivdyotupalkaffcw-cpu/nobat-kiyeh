@@ -152,6 +152,9 @@ interface NobatDao {
 
     @Query("DELETE FROM customers WHERE status IN ('WAITING','SERVING')")
     suspend fun clearActiveQueue(): Int
+
+    @Query("UPDATE customers SET status='CANCELLED' WHERE status IN ('WAITING','SERVING') AND appointmentAt >= :start AND appointmentAt < :end")
+    suspend fun cancelAppointmentsForDay(start: Long, end: Long): Int
 }
 
 @Database(
@@ -286,6 +289,17 @@ class NobatRepository(private val db: NobatDatabase) {
     suspend fun addService(name: String, price: Long, duration: Int, description: String = "") {
         require(name.isNotBlank() && price >= 0 && duration > 0) { "اطلاعات خدمت معتبر نیست" }
         dao.insertService(ServiceEntity(name = name.trim(), price = price, durationMinutes = duration, description = description.trim()))
+    }
+
+    suspend fun resetTodayQueue(): Int {
+        val today = java.util.Calendar.getInstance()
+        today.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        today.set(java.util.Calendar.MINUTE, 0)
+        today.set(java.util.Calendar.SECOND, 0)
+        today.set(java.util.Calendar.MILLISECOND, 0)
+        val start = today.timeInMillis
+        today.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        return dao.cancelAppointmentsForDay(start, today.timeInMillis)
     }
 
     suspend fun saveBusiness(name: String, category: String, language: String, theme: String, animations: Boolean) {

@@ -17,7 +17,6 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +30,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -226,7 +226,8 @@ private fun NobatApp(repository: NobatRepository) {
                     },
                     onAddProvider = { name ->
                         launchAction(scope, snackbar) { dao.insertProvider(ProviderEntity(name = name.trim())) }
-                    }
+                    },
+                    onResetToday = { launchAction(scope, snackbar) { repository.resetTodayQueue() } }
                 )
             }
         }
@@ -291,9 +292,16 @@ private fun QueueScreen(
         }
         Spacer(Modifier.height(4.dp))
         Text(if (fa) "صف تصویری" else "Visual queue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            queue.forEachIndexed { index, customer ->
-                CustomerAvatar(customer.displayNumber, customer.name, index, enabled = business?.animationsEnabled != false, theme = business?.characterTheme ?: "people")
+        val nextId = queue.firstOrNull { it.status == "WAITING" }?.id
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            itemsIndexed(queue, key = { _, customer -> customer.id }) { index, customer ->
+                CustomerAvatar(
+                    customer.displayNumber, customer.name, index,
+                    enabled = business?.animationsEnabled != false,
+                    theme = business?.characterTheme ?: "people",
+                    status = customer.status,
+                    isNext = customer.id == nextId
+                )
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -346,26 +354,34 @@ private fun SummaryPill(title: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun CustomerAvatar(number: Int, name: String, index: Int, enabled: Boolean, theme: String) {
-    val transition = rememberInfiniteTransition(label = "blink-$index")
-    val blink by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 2500 + (index * 197 % 1600)
-                0.12f at 95
-                1f at 190
-            },
-            initialStartOffset = StartOffset(index * 127 % 1900)
-        ),
-        label = "eye-blink-$index"
-    )
+private fun CustomerAvatar(number: Int, name: String, index: Int, enabled: Boolean, theme: String, status: String, isNext: Boolean) {
+    val blink = if (enabled) {
+        val transition = rememberInfiniteTransition(label = "blink-$index")
+        val animatedBlink by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = keyframes {
+                    durationMillis = 2500 + (index * 197 % 1600)
+                    0.12f at 95
+                    1f at 190
+                },
+                initialStartOffset = StartOffset(index * 127 % 1900)
+            ),
+            label = "eye-blink-$index"
+        )
+        animatedBlink
+    } else 1f
+    val badgeColor = when (status) {
+        "SERVING" -> Color(0xFF388556)
+        "WAITING" -> if (isNext) Color(0xFFC94A4A) else accent
+        else -> accent
+    }
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = palette[index % palette.size].copy(alpha = 0.22f))) {
         Column(Modifier.width(92.dp).padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (theme == "minimal") {
+            if (theme == "minimal" || theme == "neutral") {
                 Spacer(Modifier.height(20.dp))
-                NumberBadge(number, if (index == 1) Color(0xFFC94A4A) else accent)
+                NumberBadge(number, badgeColor)
                 Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                 Spacer(Modifier.height(20.dp))
                 return@Column
@@ -395,7 +411,7 @@ private fun CustomerAvatar(number: Int, name: String, index: Int, enabled: Boole
                 }
             }
             Spacer(Modifier.height(4.dp))
-            NumberBadge(number, if (index == 1) Color(0xFFC94A4A) else accent)
+            NumberBadge(number, badgeColor)
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
         }
     }
@@ -628,7 +644,8 @@ private fun SettingsScreen(
     modifier: Modifier,
     onSave: (String, String, String, String, Boolean) -> Unit,
     onAddService: (String, Long, Int) -> Unit,
-    onAddProvider: (String) -> Unit
+    onAddProvider: (String) -> Unit,
+    onResetToday: () -> Unit
 ) {
     var name by remember(business?.name) { mutableStateOf(business?.name.orEmpty()) }
     var category by remember(business?.category) { mutableStateOf(business?.category.orEmpty()) }
@@ -637,6 +654,7 @@ private fun SettingsScreen(
     var animations by remember(business?.animationsEnabled) { mutableStateOf(business?.animationsEnabled ?: true) }
     var serviceDialog by remember { mutableStateOf(false) }
     var providerDialog by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Text(if (fa) "تنظیمات" else "Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -688,6 +706,7 @@ private fun SettingsScreen(
                     }) }
                 }
                 Text(if (fa) "واحد پول: تومان (قابل تغییر در نسخهٔ بعد)" else "Currency: Toman (customization planned)", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                TextButton(onClick = { confirmReset = true }) { Text(if (fa) "پاک‌سازی صف امروز" else "Reset today's queue", color = Color(0xFFB24646)) }
                 Text(if (fa) "نسخهٔ پشتیبان و بازیابی هنوز در این نسخه موجود نیست." else "Backup and restore are not available in this version.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
         }
@@ -698,6 +717,17 @@ private fun SettingsScreen(
     if (providerDialog) SimpleTextDialog(if (fa) "افزودن ارائه‌دهنده" else "Add provider", if (fa) "نام" else "Name", fa, { providerDialog = false }) {
         onAddProvider(it); providerDialog = false
     }
+    if (confirmReset) AlertDialog(
+        onDismissRequest = { confirmReset = false },
+        title = { Text(if (fa) "پاک‌سازی صف امروز؟" else "Reset today's queue?") },
+        text = { Text(if (fa) "مشتریان امروز لغوشده می‌شوند؛ تاریخچه و حساب‌وکتاب حذف نمی‌شود." else "Today's active appointments will be cancelled. History and finances are kept.") },
+        confirmButton = {
+            TextButton(onClick = { onResetToday(); confirmReset = false }) {
+                Text(if (fa) "تأیید پاک‌سازی" else "Confirm reset", color = Color(0xFFB24646))
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(if (fa) "انصراف" else "Cancel") } }
+    )
 }
 
 @Composable
@@ -771,5 +801,5 @@ private fun monthLabel(calendar: Calendar, fa: Boolean): String =
 
 private fun simpleDate(timestamp: Long, fa: Boolean): String {
     val locale = if (fa) Locale("fa", "IR") else Locale.US
-    return java.text.SimpleDateFormat("yyyy/MM/dd", locale).format(timestamp)
+    return java.text.SimpleDateFormat("yyyy/MM/dd", locale).format(Date(timestamp))
 }
