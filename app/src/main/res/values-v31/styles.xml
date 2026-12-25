@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.Nobat" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#6750A4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#F8F6FB</item>
+        <item name="android:windowSplashScreenBackground">#F8F6FB</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_nobat_kiyeh</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#6750A4</item>
+        <item name="android:postSplashScreenTheme">@style/Theme.Nobat</item>
+    </style>
+</resources>
