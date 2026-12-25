@@ -283,7 +283,14 @@ class NobatRepository(private val db: NobatDatabase) {
 
     suspend fun addExpense(description: String, amount: Long, category: String) {
         require(description.isNotBlank() && amount > 0) { "شرح و مبلغ معتبر وارد کنید" }
-        dao.insertLedger(LedgerEntity("EXPENSE", category, description.trim(), amount))
+        dao.insertLedger(
+            LedgerEntity(
+                kind = "EXPENSE",
+                category = category,
+                description = description.trim(),
+                amount = amount
+            )
+        )
     }
 
     suspend fun addService(name: String, price: Long, duration: Int, description: String = "") {
