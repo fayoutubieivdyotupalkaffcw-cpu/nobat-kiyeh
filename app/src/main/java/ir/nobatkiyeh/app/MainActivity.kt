@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.activity.ComponentActivity
@@ -107,6 +108,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
@@ -156,59 +158,79 @@ private val businessCategories = listOf(
 private fun categoryFor(value: String?): BusinessCategory? =
     businessCategories.firstOrNull { it.fa == value || it.en == value }
 
-private fun businessAccent(value: String?): Color = categoryFor(value)?.color ?: accent
-
 class MainActivity : ComponentActivity() {
+    private var notificationsAllowed by mutableStateOf(false)
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) QueueNotificationService.start(this)
+        notificationsAllowed = granted && NotificationManagerCompat.from(this).areNotificationsEnabled()
+        if (notificationsAllowed) QueueNotificationService.start(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        refreshNotificationPermission()
         val repository = NobatRepository(NobatDatabase.get(this))
         lifecycleScope.launch {
             repository.initialize()
-            if (Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                QueueNotificationService.start(this@MainActivity)
-            }
+            if (notificationsAllowed) QueueNotificationService.start(this@MainActivity)
+            else requestQueueNotificationPermission()
         }
-        setContent { NobatApp(repository) }
+        setContent {
+            NobatApp(
+                repository,
+                notificationsAllowed,
+                onEnableNotifications = ::requestQueueNotificationPermission,
+                onOpenNotificationSettings = ::openNotificationSettings
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshNotificationPermission()
+    }
+
+    private fun refreshNotificationPermission() {
+        notificationsAllowed = (Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+            NotificationManagerCompat.from(this).areNotificationsEnabled()
+    }
+
+    private fun requestQueueNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            notificationsAllowed = true
+            QueueNotificationService.start(this)
+        } else {
+            openNotificationSettings()
+        }
+    }
+
+    private fun openNotificationSettings() {
+        startActivity(
+            android.content.Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        )
     }
 }
 
-private val ink = Color(0xFF202638)
-private val accent = Color(0xFF6750A4)
-private val palette = listOf(
-    Color(0xFFE9D5C5), Color(0xFFF2CDB7), Color(0xFFD8B29D), Color(0xFFC99277), Color(0xFFA96F56),
-    Color(0xFFE7BD9C), Color(0xFFD5A78A), Color(0xFFF0D7C2), Color(0xFFB77D68), Color(0xFFD8B7A0),
-    Color(0xFFF1C9B0), Color(0xFFBB876E), Color(0xFFE3C0A5), Color(0xFFC8957B), Color(0xFFECD0B9),
-    Color(0xFFECCBB5), Color(0xFFCF9F81), Color(0xFFF1D8C5), Color(0xFFB77B61), Color(0xFFDBB69C),
-    Color(0xFFC58E71), Color(0xFFF0CDB5), Color(0xFFA96F57), Color(0xFFE4C4AC), Color(0xFFD4A68B)
-)
-private val hairPalette = listOf(
-    Color(0xFF39271F), Color(0xFF1E1B1A), Color(0xFF704B37), Color(0xFF211E24), Color(0xFF965D37),
-    Color(0xFF3B2A25), Color(0xFF4F372F), Color(0xFF201B1B), Color(0xFF6D382B), Color(0xFF34251F),
-    Color(0xFF8A6349), Color(0xFF241E1D), Color(0xFF684A37), Color(0xFF3B2929), Color(0xFF5A382B),
-    Color(0xFF292320), Color(0xFF4A3025), Color(0xFF6B4C3A), Color(0xFF22232B), Color(0xFF8A5739),
-    Color(0xFF3A2C2B), Color(0xFF5C4336), Color(0xFF302622), Color(0xFF704A37), Color(0xFF262126)
-)
-private val clothesPalette = listOf(
-    Color(0xFF3C6170), Color(0xFF9B5770), Color(0xFF587A67), Color(0xFF705D93), Color(0xFFBD765A),
-    Color(0xFF495D91), Color(0xFFB58B56), Color(0xFF5B7184), Color(0xFF806552), Color(0xFF526D65),
-    Color(0xFF976478), Color(0xFF52608C), Color(0xFF6D7770), Color(0xFF9A6256), Color(0xFF536F83),
-    Color(0xFF3B526D), Color(0xFF775746), Color(0xFF405F57), Color(0xFF554E73), Color(0xFF8B5C4D),
-    Color(0xFF3D6776), Color(0xFF795B83), Color(0xFF585C67), Color(0xFF996F3F), Color(0xFF486A5D)
-)
+private val ink = Color(0xFF24304F)
+private val accent = Color(0xFF24304F)
+private val gold = Color(0xFFC39A50)
+private val parchment = Color(0xFFF7F4EC)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NobatApp(repository: NobatRepository) {
+private fun NobatApp(
+    repository: NobatRepository,
+    notificationsAllowed: Boolean,
+    onEnableNotifications: () -> Unit,
+    onOpenNotificationSettings: () -> Unit
+) {
     val dao = repository.dao
     val business by dao.observeBusiness().collectAsStateWithLifecycle(initialValue = null)
     val queue by dao.observeQueue().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -240,10 +262,14 @@ private fun NobatApp(repository: NobatRepository) {
 
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme.copy(
-            primary = businessAccent(business?.category),
-            secondary = Color(0xFF4D8074),
-            background = Color(0xFFF8F6FB),
-            surface = Color.White
+            primary = accent,
+            onPrimary = Color.White,
+            secondary = gold,
+            onSecondary = ink,
+            background = parchment,
+            onBackground = ink,
+            surface = Color(0xFFFFFEFA),
+            onSurface = ink
         )
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides if (fa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
@@ -299,6 +325,7 @@ private fun NobatApp(repository: NobatRepository) {
                     },
                     onRemove = { id -> launchAction(scope, snackbar) { repository.removeFromQueue(id) } },
                     onReturn = { id -> launchAction(scope, snackbar) { repository.returnToQueue(id) } },
+                    onDeleteCustomer = { id -> launchAction(scope, snackbar) { repository.deleteCancelledCustomer(id) } },
                     onMove = { id, direction -> launchAction(scope, snackbar) { repository.moveCustomer(id, direction) } }
                 )
                 2 -> FinanceScreen(ledger, customers, business?.currency ?: "تومان", fa, Modifier.padding(padding),
@@ -327,7 +354,10 @@ private fun NobatApp(repository: NobatRepository) {
                     onDeactivateProvider = { id -> launchAction(scope, snackbar) { repository.setProviderActive(id, false) } },
                     onResetToday = { launchAction(scope, snackbar) { repository.resetTodayQueue() } },
                     onBackup = { backupLauncher.launch("nobat-kiyeh-backup.db") },
-                    onRestore = { restoreLauncher.launch(arrayOf("application/octet-stream", "application/x-sqlite3", "*/*")) }
+                    onRestore = { restoreLauncher.launch(arrayOf("application/octet-stream", "application/x-sqlite3", "*/*")) },
+                    notificationsAllowed = notificationsAllowed,
+                    onEnableNotifications = onEnableNotifications,
+                    onOpenNotificationSettings = onOpenNotificationSettings
                 )
             }
         }
@@ -565,9 +595,9 @@ private fun AppointmentTimer(
             delay(1000)
         }
     }
-    Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF1EFF8))) {
+    Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = parchment)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Timer, contentDescription = null, tint = businessAccent(null))
+            Icon(Icons.Default.Timer, contentDescription = null, tint = gold)
             Spacer(Modifier.width(6.dp))
             Text(if (fa) "زمان خدمت: ${formatDuration(remaining)}" else "Service timer: ${formatDuration(remaining)}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             if (!customer.timerEnabled) {
@@ -620,7 +650,7 @@ private fun QueueHighlight(title: String, customer: CustomerEntity?, color: Colo
 
 @Composable
 private fun SummaryPill(title: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0ECF8))) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFFF3EAD5))) {
         Column(Modifier.fillMaxWidth().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.labelMedium, color = Color.Gray)
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = accent)
@@ -652,7 +682,8 @@ private fun CustomerAvatar(number: Int, name: String, index: Int, enabled: Boole
         "WAITING" -> if (isNext) Color(0xFFC94A4A) else Color(0xFF85838B)
         else -> accent
     }
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = palette[index % palette.size].copy(alpha = 0.22f))) {
+    val character = customerCharacterLibrary[index.coerceIn(0, customerCharacterLibrary.lastIndex)]
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(character.skin).copy(alpha = 0.18f))) {
         Column(Modifier.width(92.dp).padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (theme == "minimal" || theme == "neutral") {
                 Spacer(Modifier.height(20.dp))
@@ -665,12 +696,12 @@ private fun CustomerAvatar(number: Int, name: String, index: Int, enabled: Boole
                 val w = size.width
                 val h = size.height
                 val bob = if (enabled) (kotlin.math.sin(System.currentTimeMillis() / 700.0 + index) * 1.8).toFloat() else 0f
-                val face = palette[index % palette.size]
-                val hair = hairPalette[index % hairPalette.size]
-                val shirt = clothesPalette[index % clothesPalette.size]
-                val male = index >= 15
+                val face = Color(character.skin)
+                val hair = Color(character.hair)
+                val shirt = Color(character.clothing)
+                val male = character.gender == CharacterGender.MALE
                 val shoulder = if (male) .72f else .60f
-                val faceWidth = when (index % 4) {
+                val faceWidth = when (character.faceShape) {
                     0 -> .50f
                     1 -> .46f
                     2 -> .54f
@@ -684,24 +715,54 @@ private fun CustomerAvatar(number: Int, name: String, index: Int, enabled: Boole
                 )
                 drawRoundRect(face, topLeft = Offset(w * .45f, h * .55f + bob), size = Size(w * .1f, h * .18f))
                 if (male) {
-                    drawRoundRect(hair, Offset(w * .21f, h * .15f + bob), Size(w * .58f, h * (.13f + (index % 3) * .015f)), androidx.compose.ui.geometry.CornerRadius(w * .16f))
-                    drawRoundRect(hair, Offset(w * .20f, h * .24f + bob), Size(w * .08f, h * .20f), androidx.compose.ui.geometry.CornerRadius(w * .05f))
-                    drawRoundRect(hair, Offset(w * .72f, h * .24f + bob), Size(w * .08f, h * .20f), androidx.compose.ui.geometry.CornerRadius(w * .05f))
+                    when (character.hairstyle) {
+                        0 -> drawRoundRect(hair, Offset(w * .21f, h * .17f + bob), Size(w * .58f, h * .12f), androidx.compose.ui.geometry.CornerRadius(w * .13f))
+                        1 -> {
+                            drawRoundRect(hair, Offset(w * .20f, h * .15f + bob), Size(w * .60f, h * .15f), androidx.compose.ui.geometry.CornerRadius(w * .16f))
+                            drawRoundRect(hair, Offset(w * .50f, h * .15f + bob), Size(w * .26f, h * .07f), androidx.compose.ui.geometry.CornerRadius(w * .08f))
+                        }
+                        2 -> for (curl in 0..4) drawCircle(hair, w * .09f, Offset(w * (.27f + curl * .115f), h * .22f + bob))
+                        3 -> {
+                            drawRoundRect(hair, Offset(w * .19f, h * .20f + bob), Size(w * .62f, h * .10f), androidx.compose.ui.geometry.CornerRadius(w * .07f))
+                            drawRoundRect(hair, Offset(w * .20f, h * .27f + bob), Size(w * .08f, h * .19f), androidx.compose.ui.geometry.CornerRadius(w * .05f))
+                            drawRoundRect(hair, Offset(w * .72f, h * .27f + bob), Size(w * .08f, h * .19f), androidx.compose.ui.geometry.CornerRadius(w * .05f))
+                        }
+                        else -> {
+                            drawRoundRect(hair, Offset(w * .22f, h * .12f + bob), Size(w * .56f, h * .15f), androidx.compose.ui.geometry.CornerRadius(w * .19f))
+                            drawRoundRect(hair, Offset(w * .18f, h * .24f + bob), Size(w * .10f, h * .31f), androidx.compose.ui.geometry.CornerRadius(w * .06f))
+                            drawRoundRect(hair, Offset(w * .72f, h * .24f + bob), Size(w * .10f, h * .31f), androidx.compose.ui.geometry.CornerRadius(w * .06f))
+                        }
+                    }
                 } else {
-                    val hairstyle = when (index % 5) {
-                        0 -> w * .34f
-                        1 -> w * .30f
-                        2 -> w * .36f
-                        3 -> w * .29f
+                    val hairstyle = when (character.hairstyle) {
+                        0 -> w * .32f
+                        1 -> w * .29f
+                        2 -> w * .35f
+                        3 -> w * .31f
                         else -> w * .33f
                     }
                     drawCircle(hair, radius = hairstyle, center = Offset(w * .5f, h * .32f + bob))
-                    when (index % 5) {
-                        0 -> drawRoundRect(hair, Offset(w * .18f, h * .30f + bob), Size(w * .15f, h * .34f), androidx.compose.ui.geometry.CornerRadius(w * .07f))
-                        1 -> drawRoundRect(hair, Offset(w * .66f, h * .27f + bob), Size(w * .15f, h * .40f), androidx.compose.ui.geometry.CornerRadius(w * .07f))
-                        2 -> drawCircle(hair, w * .13f, Offset(w * .27f, h * .16f + bob))
-                        3 -> drawCircle(hair, w * .13f, Offset(w * .73f, h * .16f + bob))
-                        else -> drawRoundRect(hair, Offset(w * .25f, h * .11f + bob), Size(w * .5f, h * .10f), androidx.compose.ui.geometry.CornerRadius(w * .06f))
+                    when (character.hairstyle) {
+                        0 -> {
+                            drawRoundRect(hair, Offset(w * .18f, h * .30f + bob), Size(w * .15f, h * .34f), androidx.compose.ui.geometry.CornerRadius(w * .07f))
+                            drawRoundRect(hair, Offset(w * .67f, h * .30f + bob), Size(w * .15f, h * .34f), androidx.compose.ui.geometry.CornerRadius(w * .07f))
+                        }
+                        1 -> drawRoundRect(hair, Offset(w * .65f, h * .27f + bob), Size(w * .17f, h * .40f), androidx.compose.ui.geometry.CornerRadius(w * .07f))
+                        2 -> {
+                            drawCircle(hair, w * .13f, Offset(w * .27f, h * .16f + bob))
+                            drawCircle(hair, w * .13f, Offset(w * .73f, h * .16f + bob))
+                            drawRoundRect(hair, Offset(w * .23f, h * .11f + bob), Size(w * .54f, h * .09f), androidx.compose.ui.geometry.CornerRadius(w * .06f))
+                        }
+                        3 -> {
+                            drawRoundRect(hair, Offset(w * .18f, h * .28f + bob), Size(w * .16f, h * .25f), androidx.compose.ui.geometry.CornerRadius(w * .07f))
+                            drawRoundRect(hair, Offset(w * .66f, h * .28f + bob), Size(w * .16f, h * .25f), androidx.compose.ui.geometry.CornerRadius(w * .07f))
+                            drawRoundRect(hair, Offset(w * .25f, h * .11f + bob), Size(w * .50f, h * .10f), androidx.compose.ui.geometry.CornerRadius(w * .06f))
+                        }
+                        else -> {
+                            drawRoundRect(hair, Offset(w * .17f, h * .30f + bob), Size(w * .17f, h * .35f), androidx.compose.ui.geometry.CornerRadius(w * .08f))
+                            drawRoundRect(hair, Offset(w * .66f, h * .30f + bob), Size(w * .17f, h * .35f), androidx.compose.ui.geometry.CornerRadius(w * .08f))
+                            drawCircle(hair, w * .12f, Offset(w * .5f, h * .12f + bob))
+                        }
                     }
                 }
                 drawOval(
@@ -709,23 +770,44 @@ private fun CustomerAvatar(number: Int, name: String, index: Int, enabled: Boole
                     topLeft = Offset((w * (1f - faceWidth)) / 2f, h * .24f + bob),
                     size = Size(w * faceWidth, h * (if (male) .31f else .33f))
                 )
-                val eyeY = h * .36f + bob + (index % 3 - 1) * 1.2f
+                val eyeY = h * .36f + bob + (character.faceShape - 1) * 1.2f
                 val eyeH = (h * .045f * if (enabled) blink.coerceIn(.08f, 1f) else 1f).coerceAtLeast(1.2f)
-                val eyeGap = .17f + (index % 4) * .008f
+                val eyeGap = .16f + character.faceShape * .009f
                 drawLine(ink, Offset(.5f * w - eyeGap * w, eyeY), Offset(.5f * w - (eyeGap - .04f) * w, eyeY), eyeH, StrokeCap.Round)
                 drawLine(ink, Offset(.5f * w + (eyeGap - .04f) * w, eyeY), Offset(.5f * w + eyeGap * w, eyeY), eyeH, StrokeCap.Round)
                 drawLine(Color(0xFFAD6C65), Offset(w * .46f, h * .46f + bob), Offset(w * .54f, h * .46f + bob), 2f, StrokeCap.Round)
-                if (male && index % 3 != 1) {
-                    val beard = Color(hair.value).copy(alpha = .8f)
-                    drawArc(beard, 15f, 150f, false, Offset(w * .35f, h * .39f + bob), Size(w * .30f, h * .18f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * .045f))
-                } else {
-                    when (index % 5) {
-                        0 -> drawCircle(hair, w * .12f, Offset(w * .5f, h * .13f + bob))
-                        1 -> drawCircle(Color(0xFFD6AE61), w * .045f, Offset(w * .78f, h * .4f + bob))
-                        2 -> drawLine(Color.White, Offset(w * .29f, h * .75f + bob), Offset(w * .7f, h * .75f + bob), 3f, StrokeCap.Round)
-                        3 -> drawCircle(Color(0xFFB98D76), w * .045f, Offset(w * .5f, h * .53f + bob))
-                        4 -> drawLine(Color(0xFF704B37), Offset(w * .48f, h * .47f + bob), Offset(w * .52f, h * .47f + bob), 2f, StrokeCap.Round)
+                if (male) {
+                    when (character.facialHair) {
+                        1 -> drawRoundRect(hair, Offset(w * .39f, h * .47f + bob), Size(w * .22f, h * .035f), androidx.compose.ui.geometry.CornerRadius(w * .02f))
+                        2 -> drawArc(hair, 15f, 150f, false, Offset(w * .35f, h * .39f + bob), Size(w * .30f, h * .18f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * .045f))
+                        3 -> drawRoundRect(hair, Offset(w * .44f, h * .48f + bob), Size(w * .12f, h * .08f), androidx.compose.ui.geometry.CornerRadius(w * .04f))
                     }
+                }
+                when (character.accessory) {
+                    0 -> {
+                        drawCircle(gold, w * .035f, Offset(w * .79f, h * .43f + bob))
+                        drawCircle(gold, w * .035f, Offset(w * .21f, h * .43f + bob))
+                    }
+                    1 -> {
+                        drawCircle(ink.copy(alpha = .8f), w * .065f, Offset(w * .40f, eyeY), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
+                        drawCircle(ink.copy(alpha = .8f), w * .065f, Offset(w * .60f, eyeY), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f))
+                        drawLine(ink, Offset(w * .46f, eyeY), Offset(w * .54f, eyeY), 1.5f)
+                    }
+                    2 -> {
+                        drawCircle(Color(0xFF9B6255), w * .018f, Offset(w * .40f, h * .47f + bob))
+                        drawCircle(Color(0xFF9B6255), w * .018f, Offset(w * .60f, h * .47f + bob))
+                    }
+                    3 -> {
+                        drawLine(gold, Offset(w * .29f, h * .78f + bob), Offset(w * .50f, h * .68f + bob), w * .035f, StrokeCap.Round)
+                        drawLine(gold, Offset(w * .50f, h * .68f + bob), Offset(w * .71f, h * .78f + bob), w * .035f, StrokeCap.Round)
+                    }
+                    else -> drawCircle(Color(0xFF9B6255), w * .025f, Offset(w * .56f, h * .49f + bob))
+                }
+                if (!male && character.hairstyle == 2) {
+                    drawCircle(gold, w * .055f, Offset(w * .5f, h * .12f + bob))
+                }
+                if (character.faceShape == 3) {
+                    drawLine(Color.White.copy(alpha = .75f), Offset(w * .31f, h * .73f + bob), Offset(w * .69f, h * .73f + bob), w * .035f, StrokeCap.Round)
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -754,11 +836,13 @@ private fun CustomersScreen(
     onEdit: (Long, String, String, String, Long, Int, Long, String, Long?, Boolean) -> Unit,
     onRemove: (Long) -> Unit,
     onReturn: (Long) -> Unit,
+    onDeleteCustomer: (Long) -> Unit,
     onMove: (Long, Int) -> Unit
 ) {
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CustomerEntity?>(null) }
     var pendingCancel by remember { mutableStateOf<CustomerEntity?>(null) }
+    var pendingDelete by remember { mutableStateOf<CustomerEntity?>(null) }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (fa) "مشتریان" else "Customers", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -775,12 +859,23 @@ private fun CustomersScreen(
                                 Text(customer.name, fontWeight = FontWeight.Bold)
                                 Text("${customer.serviceName.ifBlank { if (fa) "خدمت" else "Service" }} · ${statusLabel(customer.status, fa)}", style = MaterialTheme.typography.bodySmall)
                                 if (customer.phone.isNotBlank()) Text(customer.phone, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                Text(
+                                    "${simpleDate(customer.appointmentAt, fa)} · ${formatDigits(java.text.SimpleDateFormat("HH:mm", Locale.US).format(Date(customer.appointmentAt)), fa)} · ${formatDigits(customer.durationMinutes.toString(), fa)} ${if (fa) "دقیقه" else "min"} · ${formatMoney(customer.price, currency, fa)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.Gray
+                                )
+                                val providerName = providers.firstOrNull { it.id == customer.providerId }?.name
+                                if (providerName != null) Text(providerName, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                if (customer.notes.isNotBlank()) Text(customer.notes, style = MaterialTheme.typography.bodySmall)
                             }
                             if (customer.status == "WAITING" || customer.status == "SERVING") {
                                 TextButton(onClick = { editing = customer; showForm = true }) { Icon(Icons.Default.Edit, if (fa) "ویرایش" else "Edit") }
                                 TextButton(onClick = { pendingCancel = customer }) { Icon(Icons.Default.Delete, if (fa) "لغو" else "Cancel") }
                             } else if (customer.status == "CANCELLED") {
                                 TextButton(onClick = { onReturn(customer.id) }) { Text(if (fa) "بازگردانی" else "Restore") }
+                                TextButton(onClick = { pendingDelete = customer }) {
+                                    Icon(Icons.Default.Delete, if (fa) "حذف پرونده" else "Delete record", tint = Color(0xFFB24646))
+                                }
                             }
                         }
                         if (customer.status == "WAITING") {
@@ -812,6 +907,20 @@ private fun CustomersScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { pendingCancel = null }) { Text(if (fa) "بازگشت" else "Keep") } }
+        )
+    }
+    if (pendingDelete != null) {
+        val customer = pendingDelete!!
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(if (fa) "حذف دائمی پرونده؟" else "Permanently delete record?") },
+            text = { Text(if (fa) "پروندهٔ لغوشدهٔ ${customer.name} حذف می‌شود. مشتری دارای تراکنش مالی از این مسیر حذف نمی‌شود." else "This permanently removes ${customer.name}'s cancelled record. Records with financial entries cannot be deleted here.") },
+            confirmButton = {
+                TextButton(onClick = { onDeleteCustomer(customer.id); pendingDelete = null }) {
+                    Text(if (fa) "حذف پرونده" else "Delete record", color = Color(0xFFB24646))
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text(if (fa) "انصراف" else "Cancel") } }
         )
     }
 }
@@ -880,8 +989,8 @@ private fun CustomerDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = name.isNotBlank() && (amount.toLongOrNull() ?: -1) >= 0 && (duration.toIntOrNull() ?: 0) > 0,
-                onClick = { onSave(initial?.id, name, phone, service, amount.toLong(), duration.toInt(), appointmentAt, notes, employeeId, isScheduled) }
+                enabled = name.isNotBlank() && (parseLocalizedLong(amount) ?: -1) >= 0 && (parseLocalizedInt(duration) ?: 0) > 0,
+                onClick = { onSave(initial?.id, name, phone, service, parseLocalizedLong(amount)!!, parseLocalizedInt(duration)!!, appointmentAt, notes, employeeId, isScheduled) }
             ) { Text(if (fa) "ذخیره مشتری" else "Save customer") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (fa) "انصراف" else "Cancel") } }
@@ -1040,7 +1149,7 @@ private fun LedgerEntryDialog(
                 }, modifier = Modifier.fillMaxWidth()) { Text("${if (fa) "تاریخ" else "Date"}: ${simpleDate(createdAt, fa)}") }
             }
         },
-        confirmButton = { TextButton(enabled = description.isNotBlank() && category.isNotBlank() && (amount.toLongOrNull() ?: 0) > 0, onClick = { onSave(kind, description, amount.toLong(), category, createdAt) }) { Text(if (fa) "ذخیره" else "Save") } },
+        confirmButton = { TextButton(enabled = description.isNotBlank() && category.isNotBlank() && (parseLocalizedLong(amount) ?: 0) > 0, onClick = { onSave(kind, description, parseLocalizedLong(amount)!!, category, createdAt) }) { Text(if (fa) "ذخیره" else "Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (fa) "انصراف" else "Cancel") } }
     )
 }
@@ -1060,7 +1169,10 @@ private fun SettingsScreen(
     onDeactivateProvider: (Long) -> Unit,
     onResetToday: () -> Unit,
     onBackup: () -> Unit,
-    onRestore: () -> Unit
+    onRestore: () -> Unit,
+    notificationsAllowed: Boolean,
+    onEnableNotifications: () -> Unit,
+    onOpenNotificationSettings: () -> Unit
 ) {
     var name by remember(business?.name) { mutableStateOf(business?.name.orEmpty()) }
     var category by remember(business?.category) { mutableStateOf(business?.category.orEmpty()) }
@@ -1089,7 +1201,7 @@ private fun SettingsScreen(
         workingDaysMask = workingDays,
         opensAtMinute = parseClock(opensAt) ?: -1,
         closesAtMinute = parseClock(closesAt) ?: -1,
-        dailyAppointmentCapacity = dailyCapacity.toIntOrNull() ?: -1
+        dailyAppointmentCapacity = parseLocalizedInt(dailyCapacity) ?: -1
     )
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Text(if (fa) "تنظیمات کسب‌وکار" else "Business settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
@@ -1189,6 +1301,25 @@ private fun SettingsScreen(
                     }) { Text(themeLabel(theme, fa)) }
                 }
                 Text(if (fa) "۳۰ شناسهٔ چهرهٔ دوبعدیِ سبک‌سازی‌شده؛ این‌ها مدل سه‌بعدی نیستند." else "30 stylized 2.5D face identifiers; these are not 3D models.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Divider()
+                Text(if (fa) "اعلان وضعیت صف" else "Queue status notification", fontWeight = FontWeight.Bold)
+                Text(
+                    if (fa) {
+                        if (notificationsAllowed) "اعلان فعال است. اطلاعات صف فقط روی همین دستگاه نمایش داده می‌شود."
+                        else "برای نمایش مشتری فعلی و نفر بعد مجوز اعلان لازم است. اطلاعات به سرور ارسال نمی‌شود."
+                    } else {
+                        if (notificationsAllowed) "Notifications are enabled. Queue details stay on this device."
+                        else "Notification permission is needed to show the current and next customer. No data is sent to a server."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.Gray
+                )
+                OutlinedButton(onClick = onEnableNotifications, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (fa) "درخواست یا فعال‌سازی اعلان" else "Request or enable notifications")
+                }
+                OutlinedButton(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (fa) "بازکردن تنظیمات اعلان گوشی" else "Open phone notification settings")
+                }
                 OutlinedButton(onClick = onBackup, modifier = Modifier.fillMaxWidth()) { Text(if (fa) "ذخیرهٔ نسخهٔ پشتیبان" else "Export backup") }
                 OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) { Text(if (fa) "بازیابی نسخهٔ پشتیبان" else "Restore backup") }
                 TextButton(onClick = { confirmReset = true }) { Text(if (fa) "پاک‌سازی صف امروز" else "Reset today's queue", color = Color(0xFFB24646)) }
@@ -1254,7 +1385,7 @@ private fun ServiceDialog(fa: Boolean, initial: ServiceEntity?, onDismiss: () ->
             OutlinedTextField(price, { price = it }, label = { Text(if (fa) "قیمت" else "Price") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             OutlinedTextField(duration, { duration = it }, label = { Text(if (fa) "مدت به دقیقه" else "Duration in minutes") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
         } },
-        confirmButton = { TextButton(enabled = name.isNotBlank() && (price.toLongOrNull() ?: -1) >= 0 && (duration.toIntOrNull() ?: 0) > 0, onClick = { onSave(name, price.toLong(), duration.toInt()) }) { Text(if (fa) "افزودن" else "Add") } },
+        confirmButton = { TextButton(enabled = name.isNotBlank() && (parseLocalizedLong(price) ?: -1) >= 0 && (parseLocalizedInt(duration) ?: 0) > 0, onClick = { onSave(name, parseLocalizedLong(price)!!, parseLocalizedInt(duration)!!) }) { Text(if (fa) "افزودن" else "Add") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (fa) "انصراف" else "Cancel") } }
     )
 }
@@ -1300,14 +1431,28 @@ private fun formatMoney(value: Long, currency: String, fa: Boolean): String {
 
 private fun formatClock(minutes: Int): String = "%02d:%02d".format(minutes / 60, minutes % 60)
 
-private fun parseClock(value: String): Int? {
-    val parts = value.trim().split(":")
+internal fun parseClock(value: String): Int? {
+    val parts = normalizeLocalizedDigits(value).trim().split(":")
     if (parts.size != 2) return null
     val hour = parts[0].toIntOrNull() ?: return null
     val minute = parts[1].toIntOrNull() ?: return null
     if (minute !in 0..59 || hour !in 0..24 || (hour == 24 && minute != 0)) return null
     return hour * 60 + minute
 }
+
+internal fun normalizeLocalizedDigits(value: String): String = value.map { char ->
+    when (char) {
+        in '۰'..'۹' -> ('0'.code + char.code - '۰'.code).toChar()
+        in '٠'..'٩' -> ('0'.code + char.code - '٠'.code).toChar()
+        else -> char
+    }
+}.joinToString("")
+
+internal fun parseLocalizedLong(value: String): Long? =
+    normalizeLocalizedDigits(value).replace(",", "").replace("٬", "").trim().toLongOrNull()
+
+internal fun parseLocalizedInt(value: String): Int? =
+    normalizeLocalizedDigits(value).replace(",", "").replace("٬", "").trim().toIntOrNull()
 
 private fun themeLabel(theme: String, fa: Boolean): String = when (theme) {
     "female" -> if (fa) "چهره‌های زن" else "Women"

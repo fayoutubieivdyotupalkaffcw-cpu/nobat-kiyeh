@@ -201,6 +201,9 @@ interface NobatDao {
     @Query("DELETE FROM customers WHERE status IN ('WAITING','SERVING')")
     suspend fun clearActiveQueue(): Int
 
+    @Query("DELETE FROM customers WHERE id=:id AND status='CANCELLED' AND NOT EXISTS(SELECT 1 FROM ledger WHERE customerId=:id)")
+    suspend fun deleteUnbilledCancelledCustomer(id: Long): Int
+
     @Query("UPDATE customers SET status='CANCELLED' WHERE status IN ('WAITING','SERVING') AND appointmentAt >= :start AND appointmentAt < :end")
     suspend fun cancelAppointmentsForDay(start: Long, end: Long): Int
 }
@@ -364,6 +367,12 @@ class NobatRepository(private val db: NobatDatabase) {
         val customer = dao.getCustomer(id) ?: return@withTransaction
         val order = (dao.maxQueueOrder(customer.providerId) ?: 0L) + 1
         dao.updateCustomerState(id, "WAITING", order, null)
+    }
+
+    suspend fun deleteCancelledCustomer(id: Long) {
+        require(dao.deleteUnbilledCancelledCustomer(id) == 1) {
+            "فقط مشتری لغوشدهٔ بدون تراکنش مالی قابل حذف است"
+        }
     }
 
     suspend fun updateCustomer(

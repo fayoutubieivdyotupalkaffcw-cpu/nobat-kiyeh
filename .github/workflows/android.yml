@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_release:
+        description: Build Release APKs only when explicitly selected
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +42,7 @@ jobs:
       - name: Install Android platform
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - name: Configure release signing when credentials are available
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_release }}
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -58,12 +65,19 @@ jobs:
           echo "Release signing is configured."
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon
-      - name: Build debug and release APKs
-        run: gradle assembleDebug assembleRelease --no-daemon
-      - name: Verify APK outputs
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Build Release APK
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_release }}
+        run: gradle assembleRelease --no-daemon
+      - name: Verify Debug APK
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 1
+      - name: Verify Release APK
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_release }}
+        run: |
           if test -s app/build/outputs/apk/release/app-release.apk; then
             release_apk="app/build/outputs/apk/release/app-release.apk"
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
@@ -74,7 +88,6 @@ jobs:
             echo "No release APK was generated."
             exit 1
           fi
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 1
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$release_apk" | head -n 1
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -84,7 +97,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload signed release APK
-        if: ${{ hashFiles('app/build/outputs/apk/release/app-release.apk') != '' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.build_release) && hashFiles('app/build/outputs/apk/release/app-release.apk') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: nobat-kiyeh-release-apk
@@ -92,7 +105,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload unsigned release APK for signing setup
-        if: ${{ hashFiles('app/build/outputs/apk/release/app-release-unsigned.apk') != '' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.build_release) && hashFiles('app/build/outputs/apk/release/app-release-unsigned.apk') != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: nobat-kiyeh-release-unsigned
