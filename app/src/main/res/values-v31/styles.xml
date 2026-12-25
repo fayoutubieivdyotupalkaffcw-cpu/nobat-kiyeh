@@ -7,6 +7,5 @@
         <item name="android:windowSplashScreenBackground">#F8F6FB</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_nobat_kiyeh</item>
         <item name="android:windowSplashScreenIconBackgroundColor">#6750A4</item>
-        <item name="android:postSplashScreenTheme">@style/Theme.Nobat</item>
     </style>
 </resources>
