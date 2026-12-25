@@ -65,14 +65,17 @@ jobs:
           test -s app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk
           if test -s app/build/outputs/apk/release/app-release.apk; then
+            release_apk="app/build/outputs/apk/release/app-release.apk"
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/release/app-release.apk
           elif test -s app/build/outputs/apk/release/app-release-unsigned.apk; then
+            release_apk="app/build/outputs/apk/release/app-release-unsigned.apk"
             echo "Release APK exists but is unsigned; add the documented GitHub Actions secrets to produce an installable release."
           else
             echo "No release APK was generated."
             exit 1
           fi
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 1
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$release_apk" | head -n 1
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
