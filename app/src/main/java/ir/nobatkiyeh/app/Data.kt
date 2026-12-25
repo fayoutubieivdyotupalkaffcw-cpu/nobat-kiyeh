@@ -543,14 +543,14 @@ class NobatRepository(private val db: NobatDatabase) {
             dao.insertService(ServiceEntity(name = "خدمت عمومی", price = 0, durationMinutes = 30))
         }
     }
+}
 
-    internal fun validateAppointment(business: BusinessEntity, appointmentAt: Long, durationMinutes: Int) {
-        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = appointmentAt }
-        val minuteOfDay = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
-        val weekdayBit = 1 shl (calendar.get(java.util.Calendar.DAY_OF_WEEK) - 1)
-        require(business.workingDaysMask and weekdayBit != 0) { "این روز جزو روزهای کاری نیست" }
-        require(minuteOfDay >= business.opensAtMinute && minuteOfDay + durationMinutes <= business.closesAtMinute) {
-            "زمان انتخاب‌شده خارج از ساعت کاری است"
-        }
+internal fun validateAppointment(business: BusinessEntity, appointmentAt: Long, durationMinutes: Int) {
+    val calendar = java.util.Calendar.getInstance().apply { timeInMillis = appointmentAt }
+    val minuteOfDay = calendar.get(java.util.Calendar.HOUR_OF_DAY) * 60 + calendar.get(java.util.Calendar.MINUTE)
+    val weekdayBit = 1 shl (calendar.get(java.util.Calendar.DAY_OF_WEEK) - 1)
+    require(business.workingDaysMask and weekdayBit != 0) { "این روز جزو روزهای کاری نیست" }
+    require(minuteOfDay >= business.opensAtMinute && minuteOfDay + durationMinutes <= business.closesAtMinute) {
+        "زمان انتخاب‌شده خارج از ساعت کاری است"
     }
 }

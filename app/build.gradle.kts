@@ -59,6 +59,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     val roomVersion = "2.6.1"
     implementation("androidx.core:core-ktx:1.15.0")
